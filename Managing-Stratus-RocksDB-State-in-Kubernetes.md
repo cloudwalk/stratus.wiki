@@ -63,7 +63,7 @@ metadata:
   namespace: stratus-production
 spec:
   dataSource:
-    name: stratus-backup  # Name of the snapshot
+    name: stratus-backup  # Name of the snapshot you have created
     kind: VolumeSnapshot
     apiGroup: snapshot.storage.k8s.io
   accessModes:
