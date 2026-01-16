@@ -1,0 +1,155 @@
+# Node Modes Comparison
+
+## Purpose
+Shows the architectural differences between Leader and Follower node configurations, highlighting which components are active in each mode.
+
+## Diagram
+
+```mermaid
+graph TB
+    subgraph "Leader Node"
+        direction TB
+        L_Client[JSON-RPC Client]
+        L_RPC[RPC Server]
+        L_Executor[Executor]
+        L_Miner[Miner]
+        L_Storage[(StratusStorage)]
+        L_Kafka[(Kafka)]
+
+        %% RPC Query Flow
+        L_Client <-->|eth_call<br/>eth_getBalance<br/>eth_getLogs| L_RPC
+        L_RPC <-->|Execute Call<br/>Return Results| L_Executor
+        L_RPC -->|Query State| L_Storage
+
+        %% Transaction Submission Flow
+        L_Client -->|eth_sendRawTransaction| L_RPC
+        L_RPC -->|Execute Tx| L_Executor
+        L_Executor -->|Save Execution| L_Miner
+        L_Executor -->|Read State| L_Storage
+        L_Miner -->|Write to Temp<br/>Mine & Commit| L_Storage
+        L_Miner -->|Publish Events| L_Kafka
+    end
+
+    subgraph "Follower Node"
+        direction TB
+        F_Client[JSON-RPC Client]
+        F_RPC[RPC Server<br/>Read-Only]
+        F_Executor[Executor]
+        F_Importer[Importer]
+        F_Miner[Miner<br/>Commit Only]
+        F_Storage[(StratusStorage)]
+        F_BlockchainClient[Blockchain Client]
+        F_External[External Chain<br/>Usually Leader Stratus]
+
+        %% RPC Query Flow (separate from import)
+        F_Client <-->|eth_call<br/>eth_getBalance<br/>eth_getLogs| F_RPC
+        F_RPC <-->|Execute Call<br/>Return Results| F_Executor
+        F_RPC -->|Query State| F_Storage
+
+        %% Block Import Flow
+        F_External -->|Blocks & Receipts| F_BlockchainClient
+        F_BlockchainClient -->|Fetch Data| F_Importer
+        F_Importer -->|Re-execute Txs| F_Executor
+        F_Executor -->|Execution Results| F_Importer
+        F_Executor <-->|Read/Write State<br/>Temp Storage| F_Storage
+        F_Importer -->|Commit Block| F_Miner
+        F_Miner -->|Save Block| F_Storage
+    end
+
+    %% Styling
+    classDef leader fill:#4A90E2,stroke:#2E5C8A,stroke-width:2px,color:#fff
+    classDef follower fill:#E67E22,stroke:#A04000,stroke-width:2px,color:#fff
+    classDef storage fill:#50C878,stroke:#2E7D4E,stroke-width:2px,color:#fff
+    classDef external fill:#F5A623,stroke:#B87A1A,stroke-width:2px,color:#fff
+
+    class L_RPC,L_Executor,L_Miner leader
+    class F_RPC,F_Executor,F_Importer,F_Miner follower
+    class L_Storage,F_Storage,L_Kafka storage
+    class L_Client,F_Client,F_BlockchainClient,F_External external
+```
+
+## Key Differences
+
+### Leader Node
+- **Purpose**: Produces new blocks from incoming transactions
+- **Active Components**:
+  - RPC Server (full read/write)
+  - Executor (transaction execution)
+  - Miner (block production)
+  - StratusStorage
+  - Kafka (event publishing)
+
+- **Data Flow**:
+  1. Client submits transaction via RPC (`eth_sendRawTransaction`)
+  2. RPC passes transaction to Executor
+  3. Executor executes transaction in EVM (background thread)
+  4. Executor passes execution result to Miner (`save_execution`)
+  5. Miner writes execution to temporary storage (in-memory)
+  6. If automine enabled: Miner mines and commits block to permanent storage (RocksDB)
+  7. Events published to Kafka (optional)
+
+- **Characteristics**:
+  - Accepts `eth_sendRawTransaction` (write operations)
+  - Autonomous block production (automine mode or manual mining)
+  - Executor reads state but does NOT write directly - only Miner writes state
+  - Two-tier storage: temporary (pending transactions) → permanent (committed blocks)
+  - Publishes events for downstream consumers (optional)
+  - No external blockchain dependency
+
+### Follower Node
+- **Purpose**: Replicates blockchain state from an external chain (typically a Leader Stratus node)
+- **Active Components**:
+  - RPC Server (read-only queries)
+  - Executor (re-execution or validation)
+  - Importer (block importing)
+  - Miner (commit operations only, no block production)
+  - StratusStorage
+  - Blockchain Client (external chain connection)
+
+- **Data Flow**:
+  1. Blockchain Client fetches blocks and receipts from external chain
+  2. Importer processes blocks based on strategy:
+     - **Reexecution**: Re-execute all transactions via Executor
+     - **FakeLeader**: Re-execute + mine own block
+     - **BlockWithChanges**: Apply pre-computed state changes
+  3. Executor executes transactions (if needed) and writes to temporary storage
+  4. Importer sends commit request to Miner
+  5. Miner commits block to permanent Storage
+  6. RPC serves read-only queries from Storage
+
+- **Characteristics**:
+  - **Rejects** `eth_sendRawTransaction` (no write operations)
+  - Accepts read operations: `eth_call`, `eth_getBalance`, `eth_getLogs`, etc.
+  - Depends on external blockchain for new blocks
+  - Uses Miner for block commits only (no autonomous block production)
+  - Can optionally publish events to Kafka
+  - Tracks consensus lag with external chain
+
+## Configuration Differences
+
+| Aspect | Leader Node | Follower Node |
+|--------|-------------|---------------|
+| **Config Required** | `miner`, `executor`, `storage` | `importer`, `executor`, `miner`, `storage` |
+| **Miner Role** | Block production + commit | Commit only (no production) |
+| **Importer Active** | ❌ No | ✅ Yes |
+| **Kafka Required** | Optional (for events) | Optional (for events) |
+| **Blockchain Client** | ❌ No | ✅ Yes |
+| **RPC Write Operations** | ✅ Enabled | ❌ Disabled |
+| **Block Source** | Self-produced | External chain (usually Leader Stratus) |
+
+## Notes
+
+- Both modes use the **same Executor** for EVM execution
+  - Executor ONLY executes transactions and reads state
+  - Executor NEVER writes state directly - all writes go through Miner
+  - Executor uses background thread pools for parallel EVM execution
+- Both modes use the **same Miner** for state persistence
+  - Leader: Receives executions from Executor, mines blocks, commits to storage
+  - Follower: Receives blocks from Importer, commits to storage (no mining)
+- Both modes use the **same StratusStorage** interface with two tiers:
+  - Temporary storage: In-memory pending block state
+  - Permanent storage: RocksDB persisted blockchain data
+- Follower mode can operate in different import strategies (see diagram 06-importer-architecture.md)
+- Both modes can optionally publish to Kafka for event streaming
+- External chain is typically a Leader Stratus node, but can be any Ethereum-compatible chain
+- RPC Server in follower mode automatically rejects transaction submission methods
