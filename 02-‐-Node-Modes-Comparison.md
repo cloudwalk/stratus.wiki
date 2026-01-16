@@ -50,10 +50,10 @@ graph TB
         F_External -->|Blocks & Receipts| F_BlockchainClient
         F_BlockchainClient -->|Fetch Data| F_Importer
         F_Importer -->|Re-execute Txs| F_Executor
+        F_Executor -->|Read State Only| F_Storage
         F_Executor -->|Execution Results| F_Importer
-        F_Executor <-->|Read/Write State<br/>Temp Storage| F_Storage
         F_Importer -->|Commit Block| F_Miner
-        F_Miner -->|Save Block| F_Storage
+        F_Miner -->|Write to Temp<br/>Save Block| F_Storage
     end
 
     %% Styling
@@ -91,7 +91,7 @@ graph TB
 - **Characteristics**:
   - Accepts `eth_sendRawTransaction` (write operations)
   - Autonomous block production (automine mode or manual mining)
-  - Executor reads state but does NOT write directly - only Miner writes state
+  - Executor reads state; Miner writes state
   - Two-tier storage: temporary (pending transactions) → permanent (committed blocks)
   - Publishes events for downstream consumers (optional)
   - No external blockchain dependency
@@ -112,13 +112,14 @@ graph TB
      - **Reexecution**: Re-execute all transactions via Executor
      - **FakeLeader**: Re-execute + mine own block
      - **BlockWithChanges**: Apply pre-computed state changes
-  3. Executor executes transactions (if needed) and writes to temporary storage
-  4. Importer sends commit request to Miner
-  5. Miner commits block to permanent Storage
-  6. RPC serves read-only queries from Storage
+  3. Executor executes transactions (if needed), tracks changes in REVM journal
+  4. Executor returns execution results with ExecutionChanges to Importer
+  5. Importer calls `Miner.commit(block, changes)`
+  6. Miner writes to temporary storage then commits block to permanent Storage
+  7. RPC serves read-only queries from Storage
 
 - **Characteristics**:
-  - **Rejects** `eth_sendRawTransaction` (no write operations)
+  - Rejects `eth_sendRawTransaction` (no write operations)
   - Accepts read operations: `eth_call`, `eth_getBalance`, `eth_getLogs`, etc.
   - Depends on external blockchain for new blocks
   - Uses Miner for block commits only (no autonomous block production)
@@ -131,25 +132,25 @@ graph TB
 |--------|-------------|---------------|
 | **Config Required** | `miner`, `executor`, `storage` | `importer`, `executor`, `miner`, `storage` |
 | **Miner Role** | Block production + commit | Commit only (no production) |
-| **Importer Active** | ❌ No | ✅ Yes |
+| **Importer Active** | No | Yes |
 | **Kafka Required** | Optional (for events) | Optional (for events) |
-| **Blockchain Client** | ❌ No | ✅ Yes |
-| **RPC Write Operations** | ✅ Enabled | ❌ Disabled |
+| **Blockchain Client** | No | Yes |
+| **RPC Write Operations** | Enabled | Disabled |
 | **Block Source** | Self-produced | External chain (usually Leader Stratus) |
 
 ## Notes
 
-- Both modes use the **same Executor** for EVM execution
-  - Executor ONLY executes transactions and reads state
-  - Executor NEVER writes state directly - all writes go through Miner
-  - Executor uses background thread pools for parallel EVM execution
-- Both modes use the **same Miner** for state persistence
+- Both modes use the same Executor for EVM execution
+  - Executor executes transactions and reads state
+  - Miner handles all writes to storage
+  - Executor uses background thread pools for parallel execution
+- Both modes use the same Miner for state persistence
   - Leader: Receives executions from Executor, mines blocks, commits to storage
   - Follower: Receives blocks from Importer, commits to storage (no mining)
-- Both modes use the **same StratusStorage** interface with two tiers:
+- Both modes use the same StratusStorage interface with two tiers:
   - Temporary storage: In-memory pending block state
   - Permanent storage: RocksDB persisted blockchain data
 - Follower mode can operate in different import strategies (see diagram 06-importer-architecture.md)
 - Both modes can optionally publish to Kafka for event streaming
 - External chain is typically a Leader Stratus node, but can be any Ethereum-compatible chain
-- RPC Server in follower mode automatically rejects transaction submission methods
+- RPC Server in follower mode rejects transaction submission methods
