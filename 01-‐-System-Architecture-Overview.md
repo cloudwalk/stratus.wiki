@@ -9,23 +9,28 @@ Provides a high-level view of the Stratus blockchain infrastructure, showing the
 graph TB
     %% External clients
     Client[JSON-RPC Client]
-    ExternalChain[External Blockchain]
 
     %% Core Stratus components
     RPC[RPC Server<br/>HTTP & WebSocket]
     Executor[Executor<br/>EVM/REVM]
     Miner[Miner<br/>Block Production & Persistence]
-    Importer[Importer<br/>Block Import - Follower Only]
     Storage[(StratusStorage<br/>RocksDB + In-Memory)]
 
     %% External services
     Kafka[(Kafka<br/>Event Streaming)]
-    BlockchainClient[Blockchain Client]
+
+    %% Follower Mode Components
+    subgraph FollowerMode[" Follower Mode Components "]
+        ExternalChain[External Blockchain]
+        BlockchainClient[Blockchain Client]
+        Importer[Importer<br/>Block Import - Follower Only]
+
+        ExternalChain -->|Blocks| BlockchainClient
+        BlockchainClient -->|Fetch Blocks| Importer
+    end
 
     %% External connections
     Client <-->|JSON-RPC| RPC
-    ExternalChain -->|Blocks| BlockchainClient
-    BlockchainClient -->|Fetch Blocks| Importer
     Miner -.->|Publish Events| Kafka
 
     %% Internal flows - Leader mode
