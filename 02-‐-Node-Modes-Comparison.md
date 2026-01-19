@@ -56,6 +56,10 @@ graph TB
         F_Miner -->|Write to Temp<br/>Save Block| F_Storage
     end
 
+    %% Cross-node communication
+    F_Client -->|eth_sendRawTransaction| F_RPC
+    F_RPC -.->|Forward Transaction| L_RPC
+
     %% Styling
     classDef leader fill:#4A90E2,stroke:#2E5C8A,stroke-width:2px,color:#fff
     classDef follower fill:#E67E22,stroke:#A04000,stroke-width:2px,color:#fff
@@ -119,7 +123,7 @@ graph TB
   7. RPC serves read-only queries from Storage
 
 - **Characteristics**:
-  - Rejects `eth_sendRawTransaction` (no write operations)
+  - Forwards `eth_sendRawTransaction` to Leader node (does not process locally)
   - Accepts read operations: `eth_call`, `eth_getBalance`, `eth_getLogs`, etc.
   - Depends on external blockchain for new blocks
   - Uses Miner for block commits only (no autonomous block production)
@@ -135,7 +139,7 @@ graph TB
 | **Importer Active** | No | Yes |
 | **Kafka Required** | Optional (for events) | Optional (for events) |
 | **Blockchain Client** | No | Yes |
-| **RPC Write Operations** | Enabled | Disabled |
+| **RPC Write Operations** | Enabled | Forwarded to Leader |
 | **Block Source** | Self-produced | External chain (usually Leader Stratus) |
 
 ## Notes
@@ -153,4 +157,5 @@ graph TB
 - Follower mode can operate in different import strategies (see diagram 06-importer-architecture.md)
 - Both modes can optionally publish to Kafka for event streaming
 - External chain is typically a Leader Stratus node, but can be any Ethereum-compatible chain
-- RPC Server in follower mode rejects transaction submission methods
+- RPC Server in follower mode forwards `eth_sendRawTransaction` to the Leader node instead of processing locally
+- Transaction forwarding allows followers to accept write requests and proxy them to the Leader for processing
