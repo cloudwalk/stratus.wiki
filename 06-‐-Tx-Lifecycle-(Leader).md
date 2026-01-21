@@ -54,7 +54,7 @@ sequenceDiagram
     Note over Storage: Write to InMemory temp storage<br/>(pending transactions)
     Storage-->>Miner: Ok()
     deactivate Storage
-
+    Miner-->>RPC: notify subscribers
     Miner-->>Executor: Ok()
     deactivate Miner
 
