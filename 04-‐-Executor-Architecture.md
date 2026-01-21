@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Executor is Stratus's EVM execution orchestrator, managing parallel execution through a 4-queue architecture powered by REVM. Transactions execute serially (1 worker), while calls execute in parallel (50+ workers per queue).
+The Executor is Stratus's EVM execution orchestrator, managing parallel execution through a 4-queue architecture powered by REVM. Transactions execute serially (1 worker), while calls execute in parallel.
 
 **Files**: `src/eth/executor/executor.rs`, `src/eth/executor/evm.rs`
 
