@@ -1,7 +1,7 @@
 # Storage Architecture
 
 ## Purpose
-Deep dive into the storage layers and data flow within StratusStorage, showing the three-layer architecture and lock management.
+Deep dive into the storage layers and data flow within StratusStorage, showing the three-layer architecture.
 
 ## Diagram
 
@@ -33,16 +33,6 @@ graph TB
         WriteStart[Write Request] --> WriteCache[Write to Cache]
         WriteCache --> WriteTemp[Write to Temporary]
         WriteTemp --> WriteDone[Write Complete<br/>Not persisted yet]
-    end
-
-    %% Block save flow
-    subgraph "Save Block Flow"
-        direction TB
-        SaveStart[save_block] --> AcquireLock[Acquire Write Lock]
-        AcquireLock --> FlushTemp[Flush Temporary → Permanent<br/>All pending changes written to RocksDB]
-        FlushTemp --> SaveBlockData[Save Block Metadata<br/>to RocksDB]
-        SaveBlockData --> ClearTemp[Clear Temporary<br/>Ready for next block]
-        ClearTemp --> ReleaseLock[Release Lock]
     end
 
     %% Styling
@@ -81,42 +71,11 @@ graph TB
 3. Check Permanent → populate cache and return if found
 4. Return default (zero value)
 
-Requires read lock on `transient_state_lock` when reading from cache or permanent to prevent stale reads during block saves.
-
 ### Write Path
 1. Write to Cache
 2. Write to Temporary
 3. Complete (not persisted to RocksDB yet)
 
-No lock required. Writes only affect temporary state.
-
-### Save Block Flow
-1. Acquire write lock on `transient_state_lock`
-2. Flush all changes from Temporary → Permanent (RocksDB)
-3. Save block metadata to RocksDB
-4. Clear Temporary storage
-5. Release lock
-
-Write lock prevents concurrent reads during flush to ensure consistency.
-
-## Lock Management (transient_state_lock)
-
-The `transient_state_lock` is an RwLock that ensures consistency between cache, temporary, and permanent layers during block saves.
-
-### Lock Contract
-From `src/eth/storage/stratus_storage.rs:58`:
-```rust
-// CONTRACT: Always acquire a lock when reading slots or accounts
-// from latest (cache OR perm) and when saving a block
-```
-
-| Operation | Lock Type | Reason |
-|-----------|-----------|--------|
-| Read from cache/permanent | Read lock | Prevent stale reads during block save |
-| Write to temporary | No lock | Only affects uncommitted state |
-| save_block | Write lock | Exclusive access during flush |
-
-Without locking, a race condition occurs: Thread A flushes temp → permanent while Thread B reads from cache, returning stale data. The lock prevents this.
 
 ## Implementation Details
 
