@@ -52,10 +52,10 @@ graph TB
         F_Storage_Import[(StratusStorage)]
         F_Kafka[(Kafka)]
 
-        %% Import Flow - Importer orchestrates
-        F_Importer -->|Orchestrate:<br/>Re-execute Txs| F_Executor_Import
+        %% Import Flow - Importer
+        F_Importer -->|Re-execute Txs| F_Executor_Import
         F_Executor_Import -->|Execution Results| F_Importer
-        F_Importer -->|Orchestrate:<br/>Commit Block| F_Miner
+        F_Importer -->|Commit Block| F_Miner
         F_BlockchainClient -->|Fetch Data| F_Importer
         F_Executor_Import -->|Read State| F_Storage_Import
         F_Miner -->|Write Block| F_Storage_Import
