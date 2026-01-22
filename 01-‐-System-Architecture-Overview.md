@@ -16,9 +16,6 @@ graph TB
     Miner[Miner<br/>Block Production & Persistence]
     Storage[(StratusStorage<br/>RocksDB + In-Memory)]
 
-    %% External services
-    Kafka[(Kafka<br/>Event Streaming)]
-
     %% Follower Mode Components
     subgraph FollowerMode[" Follower Mode Components "]
         ExternalChain[External Blockchain]
@@ -31,7 +28,6 @@ graph TB
 
     %% External connections
     Client <-->|JSON-RPC| RPC
-    Miner -.->|Publish Events| Kafka
 
     %% Internal flows - Leader mode
     RPC -->|Submit Tx: execute_local_transaction| Executor
